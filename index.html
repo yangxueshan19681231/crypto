@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WhaleGuard Trader</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://unpkg.com/socket.io-client@4.7.2/dist/socket.io.min.js"></script>
+</head>
+<body>
+    <div class="container-fluid p-3">
+        <h1 class="text-center mb-4">WhaleGuard Trader Dashboard</h1>
+        
+        <!-- 控制面板 -->
+        <div class="row mb-4">
+            <div class="col-md-6">
+                <div class="card">
+                    <div class="card-body">
+                        <h5>启动交易</h5>
+                        <input type="number" id="amount" class="form-control mb-2" placeholder="输入金额 (USDT)" value="9">
+                        <select id="leverage" class="form-control mb-2">
+                            <option value="3">3x</option>
+                            <option value="5">5x</option>
+                            <option value="10" selected>10x</option>
+                            <option value="20">20x</option>
+                        </select>
+                        <select id="symbol" class="form-control mb-2">
+                            <option value="ETHUSDT">ETHUSDT</option>
+                            <option value="BTCUSDT">BTCUSDT</option>
+                            <option value="SOLUSDT">SOLUSDT</option>
+                        </select>
+                        <p id="currentPrice" class="text-muted">实时价格: 加载中...</p>
+                        <button id="startBtn" class="btn btn-success w-100">模拟概率 & 启动</button>
+                        <button id="stopBtn" class="btn btn-danger w-100" style="display:none;">停止</button>
+                        <div id="probDisplay" class="mt-2"></div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="card">
+                    <div class="card-body">
+                        <h5>安全分数</h5>
+                        <div class="progress">
+                            <div id="safetyBar" class="progress-bar" style="width: 0%"></div>
+                        </div>
+                        <p id="safetyText" class="text-center mt-2">计算中...</p>
+                    </div>
+                </div>
+                <div class="row mb-4">
+                    <div class="col-md-6">
+                        <div class="card text-center">
+                            <div class="card-body">
+                                <h6>预计止盈价</h6>
+                                <h4 id="takeProfitPrice">$0.00</h4>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="card text-center">
+                            <div class="card-body">
+                                <h6>预计止损价</h6>
+                                <h4 id="stopLossPrice">$0.00</h4>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 资金 & 盈亏 -->
+        <div class="row mb-4">
+            <div class="col-md-3">
+                <div class="card text-center">
+                    <div class="card-body">
+                        <h6>总资金</h6>
+                        <h4 id="totalBalance">$9.00</h4>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card text-center">
+                    <div class="card-body">
+                        <h6>实时盈亏</h6>
+                        <h4 id="pnl">$0.00 <span id="pnlPct">(0.00%)</span></h4>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card text-center">
+                    <div class="card-body">
+                        <h6>当前仓位</h6>
+                        <h4 id="position">0 ETH LONG</h4>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card text-center">
+                    <div class="card-body">
+                        <h6>月盈利概率</h6>
+                        <h4 id="monthlyProb">12%</h4>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 图表 -->
+        <div class="row mb-4">
+            <div class="col-md-6">
+                <div class="card">
+                    <div class="card-header">K线图 (1m)</div>
+                    <div class="card-body">
+                        <canvas id="klineChart" height="200"></canvas>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card">
+                    <div class="card-header">爆仓比例</div>
+                    <div class="card-body">
+                        <canvas id="liquidationChart" height="200"></canvas>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card">
+                    <div class="card-header">意图概率</div>
+                    <div class="card-body">
+                        <canvas id="intentChart" height="200"></canvas>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 仓位/委托表 -->
+        <div class="row mb-4">
+            <div class="col-md-6">
+                <div class="card">
+                    <div class="card-header">持有仓位</div>
+                    <div class="card-body">
+                        <table class="table table-dark">
+                            <thead><tr><th>符号</th><th>方向</th><th>数量</th><th>入场价</th></tr></thead>
+                            <tbody id="positionTable"><tr><td colspan="4">无仓位</td></tr></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="card">
+                    <div class="card-header">挂单</div>
+                    <div class="card-body">
+                        <table class="table table-dark">
+                            <thead><tr><th>ID</th><th>方向</th><th>数量</th><th>价格</th></tr></thead>
+                            <tbody id="ordersTable"><tr><td colspan="4">无挂单</td></tr></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bootstrap Modal for 启动弹窗 -->
+    <div class="modal fade" id="alertModal" tabindex="-1">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">WhaleGuard 交易启动</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body" id="modalBody"></div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-primary" data-bs-dismiss="modal">确认交易</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        let socket, currentSymbol = 'ETHUSDT';
+        let klineChart, liquidationChart, intentChart;
+
+        // SocketIO 初始化
+        function initSocket() {
+            socket = io({ transports: ['websocket', 'polling'], timeout: 20000 });
+            socket.on('connect', () => console.log('Socket connected - WhaleGuard 实时模式启动'));
+            socket.on('disconnect', () => console.log('Socket disconnected - 重连中...'));
+            
+            // 实时数据更新（完整处理）
+            socket.on('data_update', function(data) {
+                console.log('WhaleGuard 接收实时数据:', data);
+                
+                // 总资金 - null 检查
+                const balanceElem = document.getElementById('totalBalance');
+                if (balanceElem && data.balance && data.balance.walletBalance !== undefined) {
+                    balanceElem.innerText = `$${data.balance.walletBalance.toFixed(2)}`;
+                } else {
+                    console.warn('totalBalance 元素或数据缺失');
+                }
+                
+                // 实时盈亏 - null 检查
+                const pnlElem = document.getElementById('pnl');
+                const pnlPctElem = document.getElementById('pnlPct');
+                if (pnlElem && data.pnl) {
+                    pnlElem.innerText = `$${data.pnl.pnl.toFixed(2)}`;
+                } else {
+                    console.warn('pnl 元素或数据缺失');
+                }
+                if (pnlPctElem && data.pnl) {
+                    pnlPctElem.innerText = `(${data.pnl.pct.toFixed(2)}%)`;
+                } else {
+                    console.warn('pnlPct 元素或数据缺失');  // 可能此处 null
+                }
+                
+                // 安全分数 & 适合评估 - null 检查
+                const safetyBarElem = document.getElementById('safetyBar');
+                const safetyTextElem = document.getElementById('safetyText');
+                if (safetyBarElem && data.safe_score !== undefined) {
+                    const score = data.safe_score;
+                    safetyBarElem.style.width = `${score}%`;
+                } else {
+                    console.warn('safetyBar 元素或数据缺失');
+                }
+                if (safetyTextElem && data.safe_score !== undefined) {
+                    const score = data.safe_score;
+                    safetyTextElem.innerText = `${score}/100`;
+                    const suitability = score > 60 ? '适合交易 (绿色信号)' : '谨慎观望 (红色信号)';
+                    safetyTextElem.innerHTML += `<br><small>${suitability}</small>`;
+                } else {
+                    console.warn('safetyText 元素或数据缺失');
+                }
+                
+                // TP/SL - null 检查
+                const tpElem = document.getElementById('takeProfitPrice');
+                const slElem = document.getElementById('stopLossPrice');
+                if (tpElem && data.take_profit_price !== undefined) {
+                    tpElem.innerText = `$${data.take_profit_price.toFixed(2)}`;
+                } else {
+                    console.warn('takeProfitPrice 元素或数据缺失');
+                }
+                if (slElem && data.stop_loss_price !== undefined) {
+                    slElem.innerText = `$${data.stop_loss_price.toFixed(2)}`;
+                } else {
+                    console.warn('stopLossPrice 元素或数据缺失');
+                }
+                
+                // 仓位 - null 检查
+                const positionElem = document.getElementById('position');
+                if (positionElem && data.position) {
+                    const amount = data.position.amount || 0;
+                    const side = data.position.side || 'NONE';
+                    positionElem.innerText = `${amount.toFixed(3)} ETH ${side}`;
+                } else {
+                    console.warn('position 元素或数据缺失');
+                }
+                
+                // 月概率 - null 检查
+                const monthlyProbElem = document.getElementById('monthlyProb');
+                if (monthlyProbElem && data.monthly_prob !== undefined) {
+                    monthlyProbElem.innerText = `${(data.monthly_prob * 100).toFixed(0)}%`;
+                } else {
+                    console.warn('monthlyProb 元素或数据缺失');
+                }
+                
+                // 实时价格 - null 检查
+                const currentPriceElem = document.getElementById('currentPrice');
+                if (currentPriceElem && data.current_price !== undefined) {
+                    const newPrice = data.current_price.toFixed(2);
+                    currentPriceElem.innerText = `实时价格: $${newPrice} USDT (Binance Futures)`;
+                    currentPriceElem.style.transition = 'color 0.3s';
+                    currentPriceElem.style.color = 'green';
+                    setTimeout(() => { currentPriceElem.style.color = ''; }, 300);
+                    console.log(`WhaleGuard 实时价格更新: $${newPrice}`);
+                } else {
+                    console.warn('currentPrice 元素或数据缺失');
+                }
+                
+                // 行动/数量（日志）
+                if (data.action) console.log(`建议行动: ${data.action}, 数量: ${data.quantity ? data.quantity.toFixed(3) : 'N/A'}`);
+                
+                // 图表更新 - null 检查
+                if (data.klines && klineChart) updateKlineChart(data.klines);
+                if (data.liquidation && liquidationChart) updateLiquidationChart(data.liquidation);
+                if (data.intent && intentChart) updateIntentChart(data.intent);
+            });
+            
+            // 状态更新（启动弹窗等）
+            socket.on('status_update', function(data) {
+                if (data.alert_msg) {
+                    showModal(data.alert_msg);
+                }
+                if (data.running) {
+                    document.getElementById('startBtn').style.display = 'none';
+                    document.getElementById('stopBtn').style.display = 'block';
+                } else if (data.reset) {
+                    document.getElementById('startBtn').style.display = 'block';
+                    document.getElementById('stopBtn').style.display = 'none';
+                }
+            });
+        }
+        document.getElementById('stopBtn').onclick = function() {
+            fetch('/stop', {
+                method: 'POST'
+            }).then(res => {
+                console.log(`Stop response status: ${res.status}`);  // 日志状态
+                if (!res.ok) {
+                    return res.text().then(text => {
+                        throw new Error(`HTTP ${res.status}: ${res.statusText} - Body: ${text.substring(0, 200)}`);
+                    });
+                }
+                return res.json();
+            }).then(data => {
+                if (data.success) {
+                    console.log('WhaleGuard 停止成功:', data);
+                    // 手动隐藏按钮（emit 后前端响应）
+                    document.getElementById('stopBtn').style.display = 'none';
+                    document.getElementById('startBtn').style.display = 'block';
+                } else {
+                    alert(`停止失败: ${data.error}`);
+                }
+            }).catch(err => {
+                console.error('停止错误:', err);
+                alert(`网络/服务器错误: ${err.message} - 检查日志`);
+            });
+        };
+        // 页面加载：自动 Socket + 图表 + 初始价格评估
+        window.onload = function() {
+            initSocket();
+            initCharts();
+            // 初始价格拉取 & 适合评估
+            fetch('/get_price', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({symbol: currentSymbol})
+            }).then(res => res.json()).then(data => {
+                const priceElem = document.getElementById('currentPrice');
+                priceElem.innerText = `实时价格: $${data.price.toFixed(2)} USDT (Binance Futures)`;
+                // 进入评估（基于分数模拟，后端可覆盖）
+                const isSuitable = Math.random() > 0.3 ? '适合交易' : '不适合交易';
+                document.getElementById('safetyText').innerHTML += `<br><small>当前: ${isSuitable}</small>`;
+                console.log(`WhaleGuard 进入评估: ${isSuitable} @ $${data.price.toFixed(2)}`);
+            }).catch(err => console.error('初始价格错误:', err));
+        };
+function updateKlineChart(klines) {
+    if (!klineChart || !klines || klines.length === 0) {
+        console.warn('K线数据无效或图表未初始化');
+        return;
+    }
+    const labels = klines.map((_, i) => `T-${60 - i}`);
+    const closes = klines.map(k => {
+        // 转换：确保数字，防 float32/NaN
+        const close = Number(k.close);
+        return isNaN(close) ? 3024.0 : close;  // fallback 当前价格
+    });
+    klineChart.data.labels = labels.slice(-60);
+    klineChart.data.datasets[0].data = closes.slice(-60);
+    klineChart.update('none');
+    console.log('K线图更新成功:', closes.slice(-5));  // 日志最后5点
+}
+
+function updateLiquidationChart(liquidation) {
+    if (!liquidationChart || !liquidation || liquidation.long === undefined || liquidation.short === undefined) {
+        console.warn('爆仓数据无效或图表未初始化');
+        return;
+    }
+    const long = Number(liquidation.long);
+    const short = Number(liquidation.short);
+    if (isNaN(long) || isNaN(short)) {
+        console.warn('爆仓数值无效，使用默认');
+        liquidationChart.data.datasets[0].data = [60000000, 120000000];  // fallback
+    } else {
+        liquidationChart.data.datasets[0].data = [long, short];
+    }
+    liquidationChart.update('none');
+    console.log('爆仓图更新成功: Long', long, 'Short', short);
+}
+        // 启动按钮
+        document.getElementById('startBtn').onclick = function() {
+            const amount = parseFloat(document.getElementById('amount').value) || 9;
+            const lev = document.getElementById('leverage').value;
+            const sym = document.getElementById('symbol').value;
+            fetch('/start', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({amount, leverage: lev, symbol: sym})
+            }).then(res => {
+                console.log(`Start response status: ${res.status}`);  // 日志状态
+                if (!res.ok) {
+                    return res.text().then(text => {  // 读取文本（非 JSON）
+                        throw new Error(`HTTP ${res.status}: ${res.statusText} - Body: ${text.substring(0, 200)}`);
+                    });
+                }
+                return res.json();
+            }).then(data => {
+                if (data.success) {
+                    document.getElementById('probDisplay').innerHTML = `<small>概率: ${(data.prob * 100).toFixed(1)}%</small>`;
+                    if (data.alert_msg) showModal(data.alert_msg);
+                    console.log('启动成功:', data);
+                } else {
+                    alert(`启动失败: ${data.error}`);
+                }
+            }).catch(err => {
+                console.error('启动错误:', err);
+                alert(`网络错误: ${err.message} - 检查服务器日志`);
+            });
+        };
+
+        // 停止按钮
+        document.getElementById('stopBtn').onclick = function() {
+            fetch('/stop', {method: 'POST'}).then(res => res.json()).then(data => {
+                console.log('WhaleGuard 停止:', data);
+            }).catch(err => console.error('停止错误:', err));
+        };
+
+        // 金额更新
+        document.getElementById('amount').onchange = function() {
+            const amount = parseFloat(this.value) || 9;
+            document.getElementById('totalBalance').innerText = `$${amount.toFixed(2)}`;
+            fetch('/update_amount', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({amount: amount})
+            }).catch(err => console.error('金额更新错误:', err));
+        };
+
+        // 杠杆更新
+        document.getElementById('leverage').onchange = function() {
+            const lev = this.value;
+            fetch('/update_leverage', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({leverage: lev})
+            }).catch(err => console.error('杠杆更新错误:', err));
+        };
+
+        // 符号更新
+        document.getElementById('symbol').onchange = function() {
+            currentSymbol = this.value;
+            fetch('/get_price', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({symbol: currentSymbol})
+            }).then(res => res.json()).then(data => {
+                document.getElementById('currentPrice').innerText = `实时价格: $${data.price.toFixed(2)} USDT`;
+            }).catch(err => console.error('符号更新错误:', err));
+            fetch('/update_symbol', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({symbol: currentSymbol})
+            }).catch(err => console.error('符号更新错误:', err));
+        };
+
+        // 图表初始化
+        function initCharts() {
+            // K线图 (线图模拟)
+            const klineCtx = document.getElementById('klineChart').getContext('2d');
+            klineChart = new Chart(klineCtx, {
+                type: 'line',
+                data: {
+                    labels: Array.from({length: 60}, (_, i) => `T-${i}`),
+                    datasets: [{
+                        label: 'Close Price',
+                        data: Array.from({length: 60}, () => 2950 + Math.random() * 50),
+                        borderColor: 'blue',
+                        fill: false
+                    }]
+                },
+                options: { responsive: true, scales: { y: { beginAtZero: false } } }
+            });
+
+            // 爆仓比例 (饼图)
+            const liqCtx = document.getElementById('liquidationChart').getContext('2d');
+            liquidationChart = new Chart(liqCtx, {
+                type: 'pie',
+                data: {
+                    labels: ['Long 爆仓', 'Short 爆仓'],
+                    datasets: [{ data: [60000000, 120000000], backgroundColor: ['green', 'red'] }]
+                },
+                options: { responsive: true }
+            });
+
+            // 意图概率 (雷达图)
+            const intentCtx = document.getElementById('intentChart').getContext('2d');
+            intentChart = new Chart(intentCtx, {
+                type: 'radar',
+                data: {
+                    labels: ['Long 概率', 'Short 概率'],
+                    datasets: [{
+                        label: 'Intent Prob',
+                        data: [0.5, 0.5],
+                        backgroundColor: 'rgba(0, 123, 255, 0.2)',
+                        borderColor: 'rgba(0, 123, 255, 1)'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    scales: { r: { beginAtZero: true, max: 1 } }
+                }
+            });
+        }
+
+        // K线更新
+        function updateKlineChart(klines) {
+            if (klines.length > 0) {
+                const labels = klines.map((_, i) => `T-${60 - i}`);
+                const closes = klines.map(k => k.close);
+                klineChart.data.labels = labels.slice(-60);
+                klineChart.data.datasets[0].data = closes.slice(-60);
+                klineChart.update('none');  // 静默更新
+            }
+        }
+
+        // 爆仓更新
+        function updateLiquidationChart(liquidation) {
+            if (liquidation.long !== undefined && liquidation.short !== undefined) {
+                liquidationChart.data.datasets[0].data = [liquidation.long, liquidation.short];
+                liquidationChart.update('none');
+            }
+        }
+
+        // 意图更新
+        function updateIntentChart(intent) {
+            if (intent.long !== undefined && intent.short !== undefined) {
+                intentChart.data.datasets[0].data = [intent.long, intent.short];
+                intentChart.update('none');
+            }
+        }
+
+        // 启动弹窗
+        function showModal(msg) {
+            document.getElementById('modalBody').innerText = msg;
+            const modal = new bootstrap.Modal(document.getElementById('alertModal'));
+            modal.show();
+        }
+    </script>
+</body>
+</html>

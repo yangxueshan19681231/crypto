@@ -1,0 +1,15 @@
+ccxt>=4.4.6
+flask>=3.0.3
+flask-socketio>=5.3.6
+eventlet>=0.36.1
+pandas>=2.2.2
+numpy>=1.26.4
+xgboost>=2.1.1
+python-dotenv>=1.0.1
+pyyaml>=6.0.2
+python-telegram-bot>=21.4
+scikit-learn>=1.5.2; python_version < "3.11"  # 兼容3.10
+# talib-binary>=0.4.28  # 移除：用Pandas RSI/MA替代
+coinglass-api>=0.1.0  # 爆仓API
+# sqlite3  # 内置：Python标准库，无需pip
+flask-cors>=4.0.0  # CORS支持

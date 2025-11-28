@@ -1,0 +1,15 @@
+symbols: [ETHUSDT, BTCUSDT, SOLUSDT]
+futures_symbols: [BTCUSDT, ETHUSDT]
+leverage: 10
+grid_levels: 10
+grid_spacing_base: 10
+position_size: 0.01
+stop_loss_pct: 0.05
+take_profit_pct: 0.03
+max_drawdown: 0.1
+volatility_window: 60
+xgboost_model_path: model/xgboost_volatility.json
+update_interval: 60
+ma_period: 50
+dca_batches: 5  # 新增：DCA 分批数
+telegram_alert_threshold: 0.01  # 新增：盈利 >1% 通知
